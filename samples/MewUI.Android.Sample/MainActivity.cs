@@ -75,9 +75,14 @@ public sealed class MainActivity : Activity
 #pragma warning restore CA1422
     }
 
+    private static TextBlock NewCaption(string text)
+        => new TextBlock().Text(text).FontSize(16);
+
     /// <summary>A tree that needs no text or images: panels, corners and a button that answers a tap.</summary>
-    private static Control BuildContent()
+    private Control BuildContent()
     {
+        var title = new TextBlock().Text("MewUI on Android").FontSize(20);
+
         var accent = new Border()
             .Height(140)
             .CornerRadius(18)
@@ -93,7 +98,7 @@ public sealed class MainActivity : Activity
             .Height(56)
             .CornerRadius(12)
             .Background(Color.FromArgb(255, 58, 62, 78))
-            .Content(new TextBlock().Text("Tap me").FontSize(16));
+            .Content(NewCaption("Tap me"));
         button.Click += () =>
         {
             // A tap cycles the swatches: proof that touch reaches the control tree and that the next
@@ -119,6 +124,6 @@ public sealed class MainActivity : Activity
             .Child(new StackPanel()
                 .Vertical()
                 .Spacing(14)
-                .Children(accent, secondary, button));
+                .Children(title, accent, secondary, button));
     }
 }
