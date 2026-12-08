@@ -141,6 +141,17 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         _dispatcher.SetWake(RequestFrame);
         app.Dispatcher = _dispatcher;
         SynchronizationContext.SetSynchronizationContext(_dispatcher);
+
+        // A window starts at MewUI's default 800x600 and lays its first frame out there, which on a phone is
+        // a size the surface never has: anything sized from the window is built for it and rebuilt once the
+        // surface arrives. The display's size is close enough to start from.
+        var metrics = _options.Activity.Resources?.DisplayMetrics;
+        if (mainWindow != null && metrics is { WidthPixels: > 0, HeightPixels: > 0, Density: > 0 })
+        {
+            mainWindow.SetDpi((uint)Math.Max(96, Math.Round(metrics.Density * 96)));
+            mainWindow.SetClientSizeDip(metrics.WidthPixels / metrics.Density, metrics.HeightPixels / metrics.Density);
+        }
+
         app.OnHostLoopStarting(mainWindow);
 
         if (cancellationToken.CanBeCanceled)
