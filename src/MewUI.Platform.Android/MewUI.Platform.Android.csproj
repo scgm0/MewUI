@@ -25,9 +25,10 @@
 
   <ItemGroup>
     <!--
-      FreeType, built from 2.13.3 with the NDK for each ABI. Android keeps libfreetype.so out of the
-      public library list, so an app cannot dlopen it; the text stack gets its own copy. Rebuild with
-      tools/build-android-freetype.sh. The runtimes/ layout is what carries them into the package
+      FreeType 2.13.3 and HarfBuzz 8.5.0, built with the NDK for each ABI. Android keeps libfreetype.so
+      out of the public library list, so an app cannot dlopen it, and without HarfBuzz the framework
+      shapes text with its own fallback. The text stack gets both. Rebuild with
+      tools/build-android-native.sh (in the MewTale repo). The runtimes/ layout is what carries them into the package
       from a project reference.
     -->
   </ItemGroup>
