@@ -61,7 +61,6 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface
             return;
         }
 
-        LibAndroid.ANativeWindow_setBuffersGeometry(_window, PixelWidth, PixelHeight, LibAndroid.WINDOW_FORMAT_RGBA_8888);
         if (LibAndroid.ANativeWindow_lock(_window, out var buffer, 0) != 0 || buffer.Bits == 0)
         {
             return;

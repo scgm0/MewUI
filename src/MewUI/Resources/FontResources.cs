@@ -102,18 +102,9 @@ public static class FontResources
         FontEntries.TryRemove(key, out _);
         FontRegistry.Unregister(entry.Path);
 
-        // Best-effort cleanup for cache files we own.
-        try
-        {
-            if (IsUnderCacheDirectory(entry.Path))
-            {
-                File.Delete(entry.Path);
-            }
-        }
-        catch
-        {
-            // Ignore cleanup failures (file may be in use).
-        }
+        // Cache files are content-addressed and reused across runs, so they are intentionally left on
+        // disk: deleting them here breaks every face that already resolved the path (on Android a later
+        // FT_New_Face then fails on every frame and the window stays blank).
     }
 
     private static FontEntry EnsureEntry(string key, string path, bool addRef)
@@ -215,6 +206,13 @@ public static class FontResources
 
         try
         {
+            if (File.Exists(finalPath) && new FileInfo(finalPath).Length == 0)
+            {
+                // A run that died mid-write can leave the cache file empty; FreeType then fails to open it
+                // on every frame and the window never draws. Replace it with what we just hashed.
+                File.Delete(finalPath);
+            }
+
             if (File.Exists(finalPath))
             {
                 File.Delete(tempPath);

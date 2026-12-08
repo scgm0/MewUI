@@ -116,8 +116,17 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
 
         var metrics = Resources?.DisplayMetrics;
         double scale = metrics?.Density ?? 1;
-        int width = metrics?.WidthPixels ?? LibAndroid.ANativeWindow_getWidth(_window);
-        int height = metrics?.HeightPixels ?? LibAndroid.ANativeWindow_getHeight(_window);
+
+        // 以窗口自己的尺寸为准：全面屏上 DisplayMetrics 比 Surface 高出一截（导航栏/挖孔），
+        // 用错尺寸会让 ANativeWindow_lock 拿不到 buffer，画面全黑。
+        int width = LibAndroid.ANativeWindow_getWidth(_window);
+        int height = LibAndroid.ANativeWindow_getHeight(_window);
+        if (width <= 0 || height <= 0)
+        {
+            width = metrics?.WidthPixels ?? 0;
+            height = metrics?.HeightPixels ?? 0;
+        }
+
         _host.Window?.Surface.Attach(_window, width, height, scale);
         _host.Window?.CreateSurface();
     }

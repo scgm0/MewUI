@@ -231,6 +231,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         }
         catch (Exception ex)
         {
+            Log.Error(PlatformIdentifier, $"frame failed: {ex}");
             Application.RouteLifecycleException(ex);
         }
     }
