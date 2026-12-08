@@ -12,4 +12,5 @@ internal enum PlatformSurfaceKind
     MacOS,
     Browser,
     Framebuffer,
+    Android,
 }

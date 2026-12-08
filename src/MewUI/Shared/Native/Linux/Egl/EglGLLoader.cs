@@ -49,12 +49,20 @@ internal static class EglGLLoader
                 return;
             }
 
+            // Desktop Linux carries version suffixes; Android exports the bare names.
             if (!NativeLibrary.TryLoad("libOpenGL.so.0", out _desktopLibrary))
             {
-                NativeLibrary.TryLoad("libGL.so.1", out _desktopLibrary);
+                if (!NativeLibrary.TryLoad("libGL.so.1", out _desktopLibrary))
+                {
+                    NativeLibrary.TryLoad("libGL.so", out _desktopLibrary);
+                }
             }
 
-            NativeLibrary.TryLoad("libGLESv2.so.2", out _glesLibrary);
+            if (!NativeLibrary.TryLoad("libGLESv2.so.2", out _glesLibrary))
+            {
+                NativeLibrary.TryLoad("libGLESv2.so", out _glesLibrary);
+            }
+
             Volatile.Write(ref _librariesProbed, true);
         }
     }
