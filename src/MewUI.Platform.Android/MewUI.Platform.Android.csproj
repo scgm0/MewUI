@@ -24,6 +24,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      FreeType, built from 2.13.3 with the NDK for each ABI. Android keeps libfreetype.so out of the
+      public library list, so an app cannot dlopen it; the text stack gets its own copy. Rebuild with
+      tools/build-android-freetype.sh. The runtimes/ layout is what carries them into the package
+      from a project reference.
+    -->
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Shared native layer, also used by the EGL probe sample. -->
     <Compile Include="..\MewUI\Shared\Native\Android\LibAndroid.cs" LinkBase="Native" />
     <Compile Include="..\MewUI\Shared\Native\Android\LibEgl.cs" LinkBase="Native" />

@@ -34,10 +34,50 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     private bool _framePending;
     private bool _running;
 
+    /// <summary>/system/fonts entries tried as the process-wide default, in order.</summary>
+    private static readonly string[] SystemFontCandidates =
+    [
+        "Roboto-Regular.ttf",
+        "NotoSans-Regular.ttf",
+        "DroidSans.ttf",
+    ];
+
+    private static readonly Lazy<string?> SystemFont = new(RegisterSystemFont, isThreadSafe: true);
+
     internal AndroidPlatformHost(AndroidPlatformOptions options)
     {
         _options = options;
         _clipboard = new AndroidClipboardService(options.Activity);
+    }
+
+    /// <summary>
+    /// Android has no font estimator to plug into: the platform's fonts are ordinary files under
+    /// /system/fonts, so the first one that exists becomes the default family for every control.
+    /// </summary>
+    private static string? RegisterSystemFont()
+    {
+        foreach (var name in SystemFontCandidates)
+        {
+            var path = "/system/fonts/" + name;
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                using var stream = File.OpenRead(path);
+                var family = FontResources.Register(stream, ".ttf", "sans-serif").FontFamily;
+                Log.Info(PlatformIdentifier, $"default font {family} from {name}");
+                return family;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn(PlatformIdentifier, $"font {name}: {ex.Message}");
+            }
+        }
+
+        return null;
     }
 
     internal static AndroidPlatformHost? Active { get; private set; }
@@ -52,7 +92,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     public IClipboardService Clipboard => _clipboard;
 
-    public string DefaultFontFamily => "sans-serif";
+    public string DefaultFontFamily => SystemFont.Value ?? "sans-serif";
 
     public IReadOnlyList<string> DefaultFontFallbacks => [];
 
