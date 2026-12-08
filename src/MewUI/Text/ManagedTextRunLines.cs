@@ -33,6 +33,47 @@ internal sealed partial class ManagedTextEngine
                (Kind == ManagedTextRunKind.Text && Length > 0 && char.IsWhiteSpace(text, Start));
     }
 
+
+    private static bool IsClosingPunctuation(char value)
+        => value is '」' or '』' or '）' or '】' or '》' or '〉' or '〕'
+            or '，' or '。' or '、' or '；' or '：' or '！' or '？'
+            or '…' or '‥' or '”' or '’' or ')' or ']' or '}' or ',' or '.' or ';' or ':' or '!' or '?';
+
+    private static bool IsOpeningPunctuation(char value)
+        => value is '「' or '『' or '（' or '【' or '《' or '〈' or '〔'
+            or '“' or '‘' or '(' or '[' or '{';
+
+    /// <summary>
+    /// Pulls a wrap break back so closing punctuation does not begin the next line and opening
+    /// punctuation does not end the current one. The break is left at the original position when
+    /// moving it would produce an empty line.
+    /// </summary>
+    private static int AvoidOrphanedPunctuation(string text, LayoutCell[] cells, int lineStart, int breakAt)
+    {
+        int snapped = breakAt;
+        while (snapped > lineStart && IsClosingPunctuation(text[cells[snapped].Start]))
+        {
+            snapped--;
+        }
+
+        if (snapped == lineStart)
+        {
+            return breakAt;
+        }
+
+        if (IsOpeningPunctuation(text[cells[snapped - 1].Start]))
+        {
+            if (snapped - 1 == lineStart)
+            {
+                return breakAt;
+            }
+
+            snapped--;
+        }
+
+        return snapped;
+    }
+
     private static int BuildCells(ManagedTextFragments fragments, LayoutCell[] cells)
     {
         int count = 0;
@@ -133,6 +174,7 @@ internal sealed partial class ManagedTextEngine
 
                     if (snapshot.Paragraph.Wrapping != TextWrapping.WrapWithOverflow)
                     {
+                        scan = AvoidOrphanedPunctuation(snapshot.Text, cells, index, scan);
                         break;
                     }
                 }
