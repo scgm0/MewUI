@@ -1,0 +1,329 @@
+using System.Diagnostics;
+
+using global::Android.App;
+using global::Android.Content;
+using global::Android.Runtime;
+using global::Android.Util;
+using global::Android.Views;
+
+using Aprillz.MewUI.Animation;
+using Aprillz.MewUI.Input;
+using Aprillz.MewUI.Platform;
+
+namespace Aprillz.MewUI.Platform.Android;
+
+/// <summary>
+/// A phone-shaped host: exactly one window, filling one <see cref="AndroidSurfaceView"/>, with frames
+/// paced by the display's Choreographer and input read from <c>MotionEvent</c>.
+/// The application drives nothing itself; the surface view calls back into <see cref="RunFrame"/>.
+/// </summary>
+internal sealed class AndroidPlatformHost : IPlatformHost
+{
+    public const string PlatformIdentifier = "Android";
+
+    private readonly AndroidPlatformOptions _options;
+    private readonly AndroidDispatcher _dispatcher = new();
+    private readonly AndroidClipboardService _clipboard;
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private AndroidWindowBackend? _window;
+    private AndroidSurfaceView? _view;
+    private Application? _app;
+    private SynchronizationContext? _previousContext;
+    private FrameTicker? _ticker;
+    private bool _framePending;
+    private bool _running;
+
+    internal AndroidPlatformHost(AndroidPlatformOptions options)
+    {
+        _options = options;
+        _clipboard = new AndroidClipboardService(options.Activity);
+    }
+
+    internal static AndroidPlatformHost? Active { get; private set; }
+
+    internal Application? App => _app;
+
+    internal AndroidWindowBackend? Window => _window;
+
+    public IMessageBoxService MessageBox { get; } = new UnsupportedMessageBoxService();
+
+    public IFileDialogService FileDialog { get; } = new UnsupportedFileDialogService();
+
+    public IClipboardService Clipboard => _clipboard;
+
+    public string DefaultFontFamily => "sans-serif";
+
+    public IReadOnlyList<string> DefaultFontFallbacks => [];
+
+    // ---- IPlatformHost -----------------------------------------------------------------------
+
+    public IWindowBackend CreateWindowBackend(Window window)
+    {
+        if (_window != null)
+        {
+            throw new NotSupportedException("MewUI on Android hosts one top-level window.");
+        }
+
+        _window = new AndroidWindowBackend(this, window);
+        return _window;
+    }
+
+    public IDispatcher CreateDispatcher(nint windowHandle) => _dispatcher;
+
+    public uint GetSystemDpi() => _options.Activity.Resources?.DisplayMetrics is { } metrics
+        ? (uint)Math.Max(96, Math.Round(metrics.Density * 96))
+        : 96;
+
+    public uint GetDpiForWindow(nint windowHandle) => GetSystemDpi();
+
+    public bool EnablePerMonitorDpiAwareness() => true;
+
+    public int GetSystemMetricsForDpi(int nIndex, uint dpi) => 0;
+
+    public ThemeVariant GetSystemThemeVariant() => ThemeVariant.Dark;
+
+    public Rect GetWorkAreaForPoint(Point screenPositionPx)
+    {
+        var metrics = _options.Activity.Resources?.DisplayMetrics;
+        return metrics == null ? default : new Rect(0, 0, metrics.WidthPixels, metrics.HeightPixels);
+    }
+
+    public void Run(Application app, Window? mainWindow)
+        => throw new NotSupportedException("MewUI on Android requires Application.RunAsync: the activity drives the loop.");
+
+    public Task RunAsync(Application app, Window? mainWindow, CancellationToken cancellationToken = default)
+    {
+        _running = true;
+        Active = this;
+        _app = app;
+        _previousContext = SynchronizationContext.Current;
+        _dispatcher.SetWake(RequestFrame);
+        app.Dispatcher = _dispatcher;
+        SynchronizationContext.SetSynchronizationContext(_dispatcher);
+        app.OnHostLoopStarting(mainWindow);
+
+        if (cancellationToken.CanBeCanceled)
+        {
+            cancellationToken.Register(static state => ((AndroidPlatformHost)state!).Quit(Application.Current), this);
+        }
+
+        // The window backend exists by now; the surface view is attached as soon as the activity asks.
+        AttachSurfaceView();
+
+        return _completion.Task;
+    }
+
+    public void Quit(Application app)
+    {
+        if (!_running)
+        {
+            return;
+        }
+
+        _running = false;
+        StopFrames();
+        _dispatcher.EndRun(_previousContext);
+        _completion.TrySetResult();
+    }
+
+    public void Dispose()
+    {
+        StopFrames();
+        if (ReferenceEquals(Active, this))
+        {
+            Active = null;
+        }
+    }
+
+    [Obsolete("DoEvents will be removed. Await asynchronous work, use the dispatcher, or run an explicit nested loop via RunNestedLoop.")]
+    public void DoEvents() => _dispatcher.ProcessWorkItems();
+
+    // ---- surface + frames --------------------------------------------------------------------
+
+    /// <summary>Puts the MewUI window's view on screen; called once the application has started.</summary>
+    internal void AttachSurfaceView()
+    {
+        if (_view != null || _window == null)
+        {
+            return;
+        }
+
+        _view = new AndroidSurfaceView(_options.Activity, this);
+        _options.Activity.SetContentView(_view);
+        _view.RequestFocus();
+    }
+
+    internal void OnSurfaceReady()
+    {
+        _window?.MarkNeedsRender();
+        StartFrames();
+    }
+
+    internal void OnSurfaceLost()
+    {
+        StopFrames();
+        _window?.Surface.Detach();
+    }
+
+    /// <summary>One animation frame: dispatcher work, animation pulse, layout and draw.</summary>
+    internal void RunFrame()
+    {
+        if (!_running || _window == null || _app == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _dispatcher.ClearWakeRequest();
+            _dispatcher.ProcessWorkItems();
+
+            using var pulse = AnimationManager.Instance.BeginPulse(_app.RenderLoopSettings, Stopwatch.GetTimestamp());
+            bool wanted = _framePending || pulse.ShouldRender(_window.Window, _window.NeedsRender);
+            _framePending = false;
+            if (!wanted)
+            {
+                return;
+            }
+
+            _window.RenderFrame();
+        }
+        catch (Exception ex)
+        {
+            Application.RouteLifecycleException(ex);
+        }
+    }
+
+    private void RequestFrame()
+    {
+        _window?.MarkNeedsRender();
+    }
+
+    private void StartFrames()
+    {
+        if (_ticker != null)
+        {
+            return;
+        }
+
+        _ticker = new FrameTicker(this);
+        Choreographer.Instance?.PostFrameCallback(_ticker);
+    }
+
+    private void StopFrames()
+    {
+        if (_ticker == null)
+        {
+            return;
+        }
+
+        Choreographer.Instance?.RemoveFrameCallback(_ticker);
+        _ticker = null;
+    }
+
+    private sealed class FrameTicker(AndroidPlatformHost host) : Java.Lang.Object, Choreographer.IFrameCallback
+    {
+        public void DoFrame(long frameTimeNanos)
+        {
+            host.RunFrame();
+            Choreographer.Instance?.PostFrameCallback(this);
+        }
+    }
+
+    // ---- input -------------------------------------------------------------------------------
+
+    internal void HandleTouch(MotionEvent e)
+    {
+        if (!_running || _window == null)
+        {
+            return;
+        }
+
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down:
+            case MotionEventActions.PointerDown:
+                _window.PointerDown(e, e.ActionIndex);
+                break;
+
+            case MotionEventActions.Move:
+                for (int i = 0; i < e.PointerCount; i++)
+                {
+                    _window.PointerMove(e, i);
+                }
+
+                break;
+
+            case MotionEventActions.Up:
+            case MotionEventActions.PointerUp:
+                _window.PointerUp(e, e.ActionIndex);
+                break;
+
+            case MotionEventActions.Cancel:
+                _window.CancelPointers();
+                break;
+        }
+    }
+
+    internal void HandleHover(MotionEvent e)
+    {
+        if (!_running || _window == null)
+        {
+            return;
+        }
+
+        _window.Hover(e);
+    }
+
+    // ---- dispatcher --------------------------------------------------------------------------
+
+    private sealed class AndroidDispatcher : ManagedUiDispatcher
+    {
+        private bool _runEnded;
+        private SynchronizationContext? _contextAfterRun;
+
+        protected override int MaxPumpIterations => 8;
+
+        protected override int NoTimerPollTimeout(int maxMs) => maxMs;
+
+        protected override void DispatchDueTimer(Action action) => action();
+
+        /// <summary>
+        /// After the run ends nothing pumps the queue any more, so the work still queued goes to the
+        /// thread pool, and so does everything posted later.
+        /// </summary>
+        internal void EndRun(SynchronizationContext? contextAfterRun)
+        {
+            _runEnded = true;
+            _contextAfterRun = contextAfterRun;
+            _ = Task.Run(ProcessWorkItems);
+        }
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            if (_runEnded)
+            {
+                var context = _contextAfterRun;
+                if (context != null)
+                {
+                    context.Post(callback, state);
+                }
+                else
+                {
+                    ThreadPool.QueueUserWorkItem(
+                        static state =>
+                        {
+                            var (callback2, state2) = ((SendOrPostCallback, object?))state!;
+                            callback2(state2);
+                        },
+                        (callback, state));
+                }
+
+                return;
+            }
+
+            base.Post(callback, state);
+        }
+    }
+}

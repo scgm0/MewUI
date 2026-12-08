@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Android platform host: one full-screen window on a SurfaceView, frames paced by Choreographer,
+    touch through MotionEvent. Rendering is left to a graphics factory that accepts a
+    ICpuFramebufferWindowSurface (the MewVG framebuffer backend, read back through ANativeWindow_lock).
+    A GLES window-surface backend is the next step; see MewTale/docs/android.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <AssemblyName>Aprillz.MewUI.Platform.Android</AssemblyName>
+    <RootNamespace>Aprillz.MewUI.Platform.Android</RootNamespace>
+    <LangVersion>preview</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MewUI\MewUI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared native layer, also used by the EGL probe sample. -->
+    <Compile Include="..\MewUI\Shared\Native\Android\LibAndroid.cs" LinkBase="Native" />
+    <Compile Include="..\MewUI\Shared\Native\Android\LibEgl.cs" LinkBase="Native" />
+  </ItemGroup>
+
+</Project>
