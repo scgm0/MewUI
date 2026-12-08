@@ -44,15 +44,3 @@ public readonly record struct DrmKmsBufferExport(int DmaBufFd, uint Offset, uint
     public bool HasModifier => Modifier != DRM_FORMAT_MOD_INVALID;
 }
 
-/// <summary>
-/// Window surface backed by memory the CPU writes, such as a mapped fbdev device. A graphics backend renders
-/// elsewhere and copies the changed rows in with <see cref="CopyRows"/>.
-/// </summary>
-public interface ICpuFramebufferWindowSurface : IWindowSurface
-{
-    /// <summary>Copies BGRA rows (top-down, premultiplied, alpha ignored) to the screen rectangle at <paramref name="x"/>, <paramref name="y"/>.</summary>
-    void CopyRows(ReadOnlySpan<byte> bgra, int strideBytes, int x, int y, int width, int height);
-
-    /// <summary>Waits for the next vertical blank where the device reports it; returns at once otherwise.</summary>
-    void WaitForVerticalBlank();
-}

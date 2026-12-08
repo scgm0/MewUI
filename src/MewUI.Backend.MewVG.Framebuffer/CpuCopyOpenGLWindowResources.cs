@@ -1,4 +1,5 @@
 using Aprillz.MewUI.Native;
+using Aprillz.MewUI.Platform;
 using Aprillz.MewUI.Platform.Linux.Framebuffer;
 
 namespace Aprillz.MewUI.Rendering.OpenGL;
@@ -70,16 +71,24 @@ internal sealed unsafe class CpuCopyOpenGLWindowResources : FramebufferOpenGLWin
         BindFrameTarget();
         Capture?.TryCapture(width, height, Device.IsGles, topDown: false);
         _surface.WaitForVerticalBlank();
-        if (areas == null)
+        _surface.BeginFrame();
+        try
         {
-            CopyArea(new PixelArea(0, 0, width, height), height);
-        }
-        else
-        {
-            for (int index = 0; index < areas.Count; index++)
+            if (areas == null)
             {
-                CopyArea(areas[index], height);
+                CopyArea(new PixelArea(0, 0, width, height), height);
             }
+            else
+            {
+                for (int index = 0; index < areas.Count; index++)
+                {
+                    CopyArea(areas[index], height);
+                }
+            }
+        }
+        finally
+        {
+            _surface.EndFrame();
         }
 
         OpenGLExt.BindFramebuffer(OpenGLExt.GL_FRAMEBUFFER, 0);
