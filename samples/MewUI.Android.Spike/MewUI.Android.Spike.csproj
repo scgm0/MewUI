@@ -24,4 +24,11 @@
     <AndroidFastDeploymentType>None</AndroidFastDeploymentType>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The probe borrows MewUI's Android native layer so that layer is compiled and exercised on a device
+         before any platform host exists. Phase 2 replaces this sample with a real Android host. -->
+    <Compile Include="../../src/MewUI/Shared/Native/Android/LibEgl.cs" Link="Shared/LibEgl.cs" />
+    <Compile Include="../../src/MewUI/Shared/Native/Android/LibAndroid.cs" Link="Shared/LibAndroid.cs" />
+  </ItemGroup>
+
 </Project>

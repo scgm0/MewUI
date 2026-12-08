@@ -2,9 +2,33 @@ using Android.Content;
 using Android.Runtime;
 using Android.Util;
 using Android.Views;
+using Aprillz.MewUI.Native;
 
 
 namespace MewUISpike;
+
+/// <summary>The few GLES entrypoints this probe draws with. A real backend resolves these through MewUI's GL facade.</summary>
+internal static class SpikeGl
+{
+    private const string LibraryName = "libGLESv2";
+
+    public const int GL_COLOR_BUFFER_BIT = 0x00004000;
+    public const int GL_SCISSOR_TEST = 0x0C11;
+    public const int GL_VERSION = 0x1F02;
+    public const int GL_VENDOR = 0x1F00;
+    public const int GL_RENDERER = 0x1F01;
+    public const int GL_SHADING_LANGUAGE_VERSION = 0x8B8C;
+
+    [System.Runtime.InteropServices.DllImport(LibraryName)] public static extern void glClearColor(float r, float g, float b, float a);
+    [System.Runtime.InteropServices.DllImport(LibraryName)] public static extern void glClear(int mask);
+    [System.Runtime.InteropServices.DllImport(LibraryName)] public static extern void glViewport(int x, int y, int width, int height);
+    [System.Runtime.InteropServices.DllImport(LibraryName)] public static extern void glEnable(int cap);
+    [System.Runtime.InteropServices.DllImport(LibraryName)] public static extern void glDisable(int cap);
+    [System.Runtime.InteropServices.DllImport(LibraryName)] public static extern void glScissor(int x, int y, int width, int height);
+    [System.Runtime.InteropServices.DllImport(LibraryName)] private static extern nint glGetString(int name);
+
+    public static string GetString(int name) => System.Runtime.InteropServices.Marshal.PtrToStringUTF8(glGetString(name)) ?? "?";
+}
 
 /// <summary>
 /// One SurfaceView, one EGL surface, one GLES context. Everything the probe wants to learn lives here:
@@ -61,7 +85,7 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
         // The window buffer may have been reallocated: release and re-acquire before the next frame.
         if (_window != 0)
         {
-            NativeWindow.ANativeWindow_release(_window);
+            LibAndroid.ANativeWindow_release(_window);
             _window = 0;
         }
 
@@ -96,23 +120,23 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
             return 0;
         }
 
-        var window = NativeWindow.ANativeWindow_fromSurface(JNIEnv.Handle, jobject);
-        Log.Info(Tag, $"ANativeWindow_fromSurface -> 0x{window:X} ({NativeWindow.ANativeWindow_getWidth(window)}x{NativeWindow.ANativeWindow_getHeight(window)})");
+        var window = LibAndroid.ANativeWindow_fromSurface(JNIEnv.Handle, jobject);
+        Log.Info(Tag, $"ANativeWindow_fromSurface -> 0x{window:X} ({LibAndroid.ANativeWindow_getWidth(window)}x{LibAndroid.ANativeWindow_getHeight(window)})");
         return window;
     }
 
     private void CreateContext()
     {
-        _display = AndroidEgl.eglGetDisplay(AndroidEgl.EGL_DEFAULT_DISPLAY);
+        _display = LibEglAndroid.eglGetDisplay(LibEglAndroid.EGL_DEFAULT_DISPLAY);
         if (_display == 0)
         {
             Log.Error(Tag, "eglGetDisplay failed");
             return;
         }
 
-        if (AndroidEgl.eglInitialize(_display, out int major, out int minor) == 0)
+        if (LibEglAndroid.eglInitialize(_display, out int major, out int minor) == 0)
         {
-            Log.Error(Tag, $"eglInitialize failed 0x{AndroidEgl.eglGetError():X}");
+            Log.Error(Tag, $"eglInitialize failed 0x{LibEglAndroid.eglGetError():X}");
             return;
         }
 
@@ -120,28 +144,28 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
 
         int[] configAttribs =
         [
-            AndroidEgl.EGL_SURFACE_TYPE, AndroidEgl.EGL_WINDOW_BIT,
-            AndroidEgl.EGL_RENDERABLE_TYPE, AndroidEgl.EGL_OPENGL_ES2_BIT,
-            AndroidEgl.EGL_RED_SIZE, 8,
-            AndroidEgl.EGL_GREEN_SIZE, 8,
-            AndroidEgl.EGL_BLUE_SIZE, 8,
-            AndroidEgl.EGL_ALPHA_SIZE, 8,
-            AndroidEgl.EGL_NONE,
+            LibEglAndroid.EGL_SURFACE_TYPE, LibEglAndroid.EGL_WINDOW_BIT,
+            LibEglAndroid.EGL_RENDERABLE_TYPE, LibEglAndroid.EGL_OPENGL_ES2_BIT,
+            LibEglAndroid.EGL_RED_SIZE, 8,
+            LibEglAndroid.EGL_GREEN_SIZE, 8,
+            LibEglAndroid.EGL_BLUE_SIZE, 8,
+            LibEglAndroid.EGL_ALPHA_SIZE, 8,
+            LibEglAndroid.EGL_NONE,
         ];
 
         // eglChooseConfig fills an array; reading back element 0 is what gives the usable config handle.
         nint[] configs = new nint[1];
-        if (AndroidEgl.eglChooseConfig(_display, configAttribs, configs, 1, out int count) == 0 || count == 0)
+        if (LibEglAndroid.eglChooseConfig(_display, configAttribs, configs, 1, out int count) == 0 || count == 0)
         {
-            Log.Error(Tag, $"eglChooseConfig failed 0x{AndroidEgl.eglGetError():X}");
+            Log.Error(Tag, $"eglChooseConfig failed 0x{LibEglAndroid.eglGetError():X}");
             return;
         }
 
         _eglConfig = configs[0];
 
-        int[] contextAttribs = [AndroidEgl.EGL_CONTEXT_CLIENT_VERSION, 3, AndroidEgl.EGL_NONE];
-        _context = AndroidEgl.eglCreateContext(_display, _eglConfig, 0, contextAttribs);
-        Log.Info(Tag, $"eglCreateContext -> 0x{_context:X} (err 0x{AndroidEgl.eglGetError():X})");
+        int[] contextAttribs = [LibEglAndroid.EGL_CONTEXT_CLIENT_VERSION, 3, LibEglAndroid.EGL_NONE];
+        _context = LibEglAndroid.eglCreateContext(_display, _eglConfig, 0, contextAttribs);
+        Log.Info(Tag, $"eglCreateContext -> 0x{_context:X} (err 0x{LibEglAndroid.eglGetError():X})");
 
         RecreateSurface();
     }
@@ -157,27 +181,27 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
 
         if (_eglSurface != 0)
         {
-            AndroidEgl.eglMakeCurrent(_display, 0, 0, 0);
-            AndroidEgl.eglDestroySurface(_display, _eglSurface);
+            LibEglAndroid.eglMakeCurrent(_display, 0, 0, 0);
+            LibEglAndroid.eglDestroySurface(_display, _eglSurface);
             _eglSurface = 0;
         }
 
-        _eglSurface = AndroidEgl.eglCreateWindowSurface(_display, _eglConfig, _window, [AndroidEgl.EGL_NONE]);
-        int error = AndroidEgl.eglGetError();
+        _eglSurface = LibEglAndroid.eglCreateWindowSurface(_display, _eglConfig, _window, [LibEglAndroid.EGL_NONE]);
+        int error = LibEglAndroid.eglGetError();
         if (_eglSurface == 0 || error != 0x3000)
         {
             Log.Error(Tag, $"eglCreateWindowSurface -> 0x{_eglSurface:X} err 0x{error:X}");
             return;
         }
 
-        if (AndroidEgl.eglMakeCurrent(_display, _eglSurface, _eglSurface, _context) == 0)
+        if (LibEglAndroid.eglMakeCurrent(_display, _eglSurface, _eglSurface, _context) == 0)
         {
-            Log.Error(Tag, $"eglMakeCurrent failed 0x{AndroidEgl.eglGetError():X}");
+            Log.Error(Tag, $"eglMakeCurrent failed 0x{LibEglAndroid.eglGetError():X}");
             return;
         }
 
-        AndroidGL.glViewport(0, 0, _width, _height);
-        Log.Info(Tag, $"EGL surface ready {_width}x{_height} GL_VERSION={AndroidGL.GetString(AndroidGL.GL_VERSION)} GL_RENDERER={AndroidGL.GetString(AndroidGL.GL_RENDERER)} GLSL={AndroidGL.GetString(AndroidGL.GL_SHADING_LANGUAGE_VERSION)}");
+        SpikeGl.glViewport(0, 0, _width, _height);
+        Log.Info(Tag, $"EGL surface ready {_width}x{_height} GL_VERSION={SpikeGl.GetString(SpikeGl.GL_VERSION)} GL_RENDERER={SpikeGl.GetString(SpikeGl.GL_RENDERER)} GLSL={SpikeGl.GetString(SpikeGl.GL_SHADING_LANGUAGE_VERSION)}");
     }
 
     private void DestroySurface()
@@ -187,10 +211,10 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
             return;
         }
 
-        AndroidEgl.eglMakeCurrent(_display, 0, 0, 0);
+        LibEglAndroid.eglMakeCurrent(_display, 0, 0, 0);
         if (_eglSurface != 0)
         {
-            AndroidEgl.eglDestroySurface(_display, _eglSurface);
+            LibEglAndroid.eglDestroySurface(_display, _eglSurface);
             _eglSurface = 0;
         }
     }
@@ -204,18 +228,18 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
 
         if (_context != 0)
         {
-            AndroidEgl.eglDestroyContext(_display, _context);
+            LibEglAndroid.eglDestroyContext(_display, _context);
             _context = 0;
         }
 
-        AndroidEgl.eglReleaseThread();
+        LibEglAndroid.eglReleaseThread();
     }
 
     private void ReleaseWindow()
     {
         if (_window != 0)
         {
-            NativeWindow.ANativeWindow_release(_window);
+            LibAndroid.ANativeWindow_release(_window);
             _window = 0;
         }
     }
@@ -253,20 +277,20 @@ public sealed class SpikeSurfaceView : SurfaceView, ISurfaceHolderCallback2
 
         float t = _frames / 60f;
         float baseColor = Math.Abs(MathF.Sin(t * 0.5f)) * 0.35f + 0.08f;
-        AndroidGL.glClearColor(baseColor * 0.4f, baseColor * 0.7f, baseColor, 1f);
-        AndroidGL.glClear(AndroidGL.GL_COLOR_BUFFER_BIT);
+        SpikeGl.glClearColor(baseColor * 0.4f, baseColor * 0.7f, baseColor, 1f);
+        SpikeGl.glClear(SpikeGl.GL_COLOR_BUFFER_BIT);
 
         // A quad drawn with the scissor test: proves raster work, not just the clear.
         int quad = Math.Min(_width, _height) / 3;
         int x = _touchX < 0 ? _width / 3 : (int)Math.Clamp(_touchX - quad / 2f, 0, _width - quad);
         int y = _touchY < 0 ? _height / 3 : (int)Math.Clamp(_touchY - quad / 2f, 0, _height - quad);
-        AndroidGL.glEnable(AndroidGL.GL_SCISSOR_TEST);
-        AndroidGL.glScissor(x, y, quad, quad);
-        AndroidGL.glClearColor(0.95f, 0.62f, 0.25f, 1f);
-        AndroidGL.glClear(AndroidGL.GL_COLOR_BUFFER_BIT);
-        AndroidGL.glDisable(AndroidGL.GL_SCISSOR_TEST);
+        SpikeGl.glEnable(SpikeGl.GL_SCISSOR_TEST);
+        SpikeGl.glScissor(x, y, quad, quad);
+        SpikeGl.glClearColor(0.95f, 0.62f, 0.25f, 1f);
+        SpikeGl.glClear(SpikeGl.GL_COLOR_BUFFER_BIT);
+        SpikeGl.glDisable(SpikeGl.GL_SCISSOR_TEST);
 
-        AndroidEgl.eglSwapBuffers(_display, _eglSurface);
+        LibEglAndroid.eglSwapBuffers(_display, _eglSurface);
         _frames++;
         if (_frames % 60 == 0)
         {
