@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Android EGL/GLES probe for MewUI. Phase 1 deliberately references no MewUI project: it only proves
+    the toolchain, the ANativeWindow/EglSurface path, the frame clock and touch delivery on a device.
+    Phase 2 (see docs/../docs in MewTale) swaps the clear loop for a MewUI window.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationId>net.aprillz.mewui.spike</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <!-- The probe runs on the emulator first; add arm64 when it has to run on a phone. -->
+    <RuntimeIdentifiers>android-x64</RuntimeIdentifiers>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- Debug builds normally leave assemblies out of the APK and push them on install; the probe is
+         installed with plain `adb install`, so they have to be inside. -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidFastDeploymentType>None</AndroidFastDeploymentType>
+  </PropertyGroup>
+
+</Project>
