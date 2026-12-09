@@ -234,13 +234,15 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     internal void OnSurfaceReady()
     {
-        _window?.MarkNeedsRender();
+        // The surface is new (or new again): nothing of the last frame survives in it.
+        _window?.NoteSurfaceLost();
         StartFrames();
     }
 
     internal void OnSurfaceLost()
     {
         StopFrames();
+        _window?.NoteSurfaceLost();
         _window?.Surface.Detach();
         DropKeyboard();
     }

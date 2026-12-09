@@ -24,6 +24,19 @@ internal sealed class AndroidWindowBackend : IWindowBackend
         _host = host;
         Window = window;
         Surface = new AndroidWindowSurface();
+
+        // A phone window loses what it shows whenever it goes to the background or the system recreates the
+        // surface: the buffer it was drawing into is gone by the time the app comes back. Saying so is what lets
+        // the framework stop trusting the last frame and paint the whole of the next one - without it the app
+        // comes back to whatever part of the screen the redraw happened to cover, and the rest is black.
+        Window.PlatformReportsLostFrames = true;
+    }
+
+    /// <summary>The window lost what it showed; the next frame has to cover all of it.</summary>
+    internal void NoteSurfaceLost()
+    {
+        Window.NotePresentedFrameLost();
+        NeedsRender = true;
     }
 
     internal Window Window { get; }

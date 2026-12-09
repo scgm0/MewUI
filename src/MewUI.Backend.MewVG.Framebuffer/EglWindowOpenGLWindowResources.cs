@@ -20,6 +20,16 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
     private uint _texture;
     private uint _fbo;
 
+    /// <summary>
+    /// How many frames ago the kept target was last drawn, for the case where the driver has no buffer age. A
+    /// freshly created target holds nothing, so it reports 0 and the first frame covers the whole of it; after
+    /// that its contents are the frame just presented, so 1 and only the changed areas are redrawn. Guessing 1
+    /// from the start leaves everything outside the first frame's changed areas black - which is what a window
+    /// that came back from the background showed.
+    /// </summary>
+    private int _keptAge;
+
+
     private EglWindowOpenGLWindowResources(
         FramebufferEglDevice device,
         nint context,
@@ -42,7 +52,7 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
     /// <summary>True when frames are kept in this class's own target; the window's own buffers never keep one.</summary>
     public override bool DrawsInPlace => _fbo != 0;
 
-    public override bool TracksBufferAge => _tracksBufferAge;
+    public override bool TracksBufferAge => _tracksBufferAge || _fbo != 0;
 
     public override bool TargetIsTopDown => false;
 
@@ -84,7 +94,12 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
         // Present at the display's pace instead of running ahead of it.
         LibEgl.eglSwapInterval(device.Display, 1);
 
-        bool bufferAge = LibEgl.HasExtension(device.Display, "EGL_EXT_buffer_age");
+        // EGL_EXT_buffer_age cannot be trusted for an Android window surface: the emulator advertises it and then
+        // hands out buffers whose contents are not what the age claims, which shows up as large black areas after
+        // the window comes back from the background. The kept-target path below is correct on every driver and
+        // only costs one blit per frame, so it is the default; the buffer-age path stays behind a switch.
+        bool bufferAge = Environment.GetEnvironmentVariable("MEWUI_EGL_BUFFER_AGE") == "1"
+            && LibEgl.HasExtension(device.Display, "EGL_EXT_buffer_age");
         uint texture = 0;
         uint fbo = 0;
         try
@@ -127,9 +142,15 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
     }
 
     public override int QueryBufferAge()
-        => _tracksBufferAge && LibEgl.eglQuerySurface(Device.Display, _eglSurface, LibEgl.EGL_BUFFER_AGE_EXT, out int age)
-            ? Math.Max(1, age)
-            : 0;
+    {
+        if (_tracksBufferAge
+            && LibEgl.eglQuerySurface(Device.Display, _eglSurface, LibEgl.EGL_BUFFER_AGE_EXT, out int age))
+        {
+            return Math.Max(1, age);
+        }
+
+        return _fbo != 0 ? _keptAge : 0;
+    }
 
     public override void BindFrameTarget() => OpenGLExt.BindFramebuffer(OpenGLExt.GL_FRAMEBUFFER, _fbo);
 
@@ -142,6 +163,7 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
 
         if (_fbo != 0)
         {
+
             // The kept frame is complete; the window's buffer is not, so it gets the whole of it. Redrawing only the
             // changed areas already happened in the kept target, which is what makes this a plain blit.
             OpenGLExt.BindFramebuffer(OpenGLExt.GL_READ_FRAMEBUFFER, _fbo);
@@ -149,11 +171,14 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
             OpenGLExt.BlitFramebuffer(0, 0, _width, _height, 0, 0, _width, _height,
                 GL.GL_COLOR_BUFFER_BIT, OpenGLExt.GL_NEAREST);
             OpenGLExt.BindFramebuffer(OpenGLExt.GL_FRAMEBUFFER, 0);
+            _keptAge = 1;
         }
 
         // Blocks until the display takes the frame (swap interval 1): that wait is the display pacing the app,
         // not work this code could avoid.
-        if (!LibEgl.eglSwapBuffers(Device.Display, _eglSurface))
+        bool swapped = LibEgl.eglSwapBuffers(Device.Display, _eglSurface);
+
+        if (!swapped)
         {
             // The window went away under us (the activity is being torn down): the next frame gets a new surface.
             Console.Error.WriteLine($"[MewUI] eglSwapBuffers failed (0x{LibEgl.eglGetError():X}); waiting for a new window surface.");
@@ -176,6 +201,7 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
     {
         if (_fbo != 0)
         {
+
             uint fbo = _fbo;
             OpenGLExt.DeleteFramebuffers(1, &fbo);
             _fbo = 0;

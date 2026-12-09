@@ -52,11 +52,14 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
         _host.OnSurfaceLost();
     }
 
-    public void SurfaceRedrawNeeded(ISurfaceHolder holder) => _host.RunFrame();
+    // A redraw request arrives inside the choreographer's frame, where the ticker is about to draw anyway: drawing
+    // here as well puts two eglSwapBuffers in one frame, and the buffer the system never got to show stays on
+    // screen as the last thing presented before the window lost its surface - a black screen on the way back.
+    public void SurfaceRedrawNeeded(ISurfaceHolder holder) => _host.OnSurfaceReady();
 
     public void SurfaceRedrawNeededAsync(ISurfaceHolder holder, Java.Lang.IRunnable drawingFinished)
     {
-        _host.RunFrame();
+        _host.OnSurfaceReady();
         drawingFinished.Run();
     }
 

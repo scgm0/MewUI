@@ -30,6 +30,16 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface, IEglW
 
     public double DpiScale { get; private set; } = 1;
 
+    /// <summary>
+    /// Bumped every time a window is bound or dropped. The native window address can come back the same after
+    /// the system frees and reallocates it, and the window size is often unchanged too, so identity has to carry
+    /// something else: otherwise a returning window reuses GL resources made for the window that just went away,
+    /// and the app comes back to a black screen.
+    /// </summary>
+    private ulong _generation = 1;
+
+    public PlatformDisplayIdentity DisplayIdentity => new(_generation, 0, _window);
+
     /// <summary>Binds a new native window; returns true when its size or scale differs from the last one.</summary>
     internal bool Attach(nint window, int pixelWidth, int pixelHeight, double dpiScale)
     {
@@ -38,6 +48,7 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface, IEglW
             || PixelHeight != pixelHeight
             || Math.Abs(DpiScale - dpiScale) > 0.001;
 
+        _generation++;
         _window = window;
         PixelWidth = Math.Max(0, pixelWidth);
         PixelHeight = Math.Max(0, pixelHeight);
@@ -48,6 +59,7 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface, IEglW
     internal void Detach()
     {
         EndFrame();
+        _generation++;
         _window = 0;
         PixelWidth = 0;
         PixelHeight = 0;
