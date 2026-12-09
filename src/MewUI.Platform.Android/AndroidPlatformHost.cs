@@ -38,6 +38,8 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     private bool _framePending;
     private bool _running;
     private bool _keyboardUp;
+    private double _safeTop;
+    private double _safeBottom;
     private object? _keyboardEditor;
 
     /// <summary>/system/fonts entries tried as the process-wide default, in order.</summary>
@@ -169,6 +171,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         }
 
         // The window backend exists by now; the surface view is attached as soon as the activity asks.
+        ApplySafeArea();
         AttachSurfaceView();
 
         return _completion.Task;
@@ -213,6 +216,8 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         _view = new AndroidSurfaceView(_activity, this);
         _activity.SetContentView(_view);
         _view.RequestFocus();
+        // The view is on screen now, so the insets it will report are the ones that matter.
+        _view.RequestApplyInsets();
     }
 
     /// <summary>
@@ -230,6 +235,43 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         _view?.Dispose();
         _view = null;
         AttachSurfaceView();
+    }
+
+    /// <summary>
+    /// Keeps the window's content clear of the status bar, the navigation bar and any display cutout.
+    /// The surface covers the whole screen; the bars sit on top of it and report their heights as insets,
+    /// so the content has to be laid out inside them - every other mobile toolkit does the same.
+    /// Bars that are really hidden report nothing, so immersion and padding do not fight each other.
+    /// </summary>
+    internal void SetSafeArea(double top, double bottom)
+    {
+        if (Math.Abs(top - _safeTop) < 0.5 && Math.Abs(bottom - _safeBottom) < 0.5)
+        {
+            return;
+        }
+
+        _safeTop = top;
+        _safeBottom = bottom;
+        ApplySafeArea();
+        Log.Info(PlatformIdentifier, $"safe area {top:0} {bottom:0} dp");
+    }
+
+    private void ApplySafeArea()
+    {
+        if (_window is not { } backend)
+        {
+            return;
+        }
+
+        var padding = new Thickness(0, _safeTop, 0, _safeBottom);
+        if (backend.Window.Padding.Equals(padding))
+        {
+            return;
+        }
+
+        backend.Window.Padding = padding;
+        backend.MarkNeedsRender();
+        RequestFrame();
     }
 
     internal void OnSurfaceReady()

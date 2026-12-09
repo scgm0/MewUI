@@ -258,4 +258,41 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
             _window = 0;
         }
     }
+
+    /// <summary>
+    /// Reports how much of the screen the system bars and the cutout take, in device-independent pixels.
+    /// This runs whenever the bars change (rotation, keyboard, gesture bar switched on), so the window
+    /// padding follows the screen instead of the size it was built at.
+    /// </summary>
+    public override WindowInsets? OnApplyWindowInsets(WindowInsets? insets)
+    {
+        if (insets is not null)
+        {
+            int top, bottom;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                var bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout());
+                // 手势导航的指示条不算在 systemBars 里——它只占「手势区」，条形本身不占布局高度。
+                // 只读 systemBars 的话，全面屏手机上底部那条一定会压在内容上。
+                var gestures = insets.GetInsets(WindowInsets.Type.SystemGestures());
+                top = bars.Top;
+                bottom = Math.Max(bars.Bottom, gestures.Bottom);
+            }
+            else
+            {
+                top = insets.SystemWindowInsetTop;
+                bottom = insets.SystemWindowInsetBottom;
+            }
+
+            var density = Context?.Resources?.DisplayMetrics?.Density ?? 1;
+            if (density <= 0)
+            {
+                density = 1;
+            }
+
+            _host.SetSafeArea(top / density, bottom / density);
+        }
+
+        return base.OnApplyWindowInsets(insets);
+    }
 }
