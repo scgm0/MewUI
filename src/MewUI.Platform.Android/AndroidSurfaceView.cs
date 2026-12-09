@@ -1,6 +1,7 @@
 using global::Android.Content;
 using global::Android.Runtime;
 using global::Android.Views;
+using global::Android.Views.InputMethods;
 
 using Aprillz.MewUI.Native;
 
@@ -14,6 +15,11 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
 {
     private readonly AndroidPlatformHost _host;
     private nint _window;
+    private float _anchorX = float.NaN;
+    private float _anchorY;
+    private float _anchorBottom;
+    private int _anchorSelStart = -1;
+    private int _anchorSelEnd = -1;
 
     public AndroidSurfaceView(Context context, AndroidPlatformHost host) : base(context)
     {
@@ -87,6 +93,116 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
         }
 
         return base.OnGenericMotionEvent(e);
+    }
+
+    // ---- text input --------------------------------------------------------------------------
+
+    /// <summary>The view is the editor: the keyboard talks to it through an <see cref="AndroidInputConnection"/>.</summary>
+    public override bool OnCheckIsTextEditor() => true;
+
+    public override IInputConnection? OnCreateInputConnection(EditorInfo? outAttrs)
+    {
+        if (outAttrs != null)
+        {
+            _host.FillEditorInfo(outAttrs);
+        }
+
+        return _host.CreateInputConnection(this);
+    }
+
+    public override bool OnKeyDown(Keycode keyCode, KeyEvent? e)
+        => e != null && _host.HandleKeyDown(e) || base.OnKeyDown(keyCode, e);
+
+    public override bool OnKeyUp(Keycode keyCode, KeyEvent? e)
+        => e != null && _host.HandleKeyUp(e) || base.OnKeyUp(keyCode, e);
+
+    internal void ShowKeyboard()
+    {
+        if (Context?.GetSystemService(Context.InputMethodService) is not InputMethodManager manager)
+        {
+            return;
+        }
+
+        if (!IsFocused)
+        {
+            RequestFocus();
+        }
+
+        manager.ShowSoftInput(this, ShowFlags.Implicit);
+    }
+
+    internal void HideKeyboard()
+    {
+        if (Context?.GetSystemService(Context.InputMethodService) is InputMethodManager manager)
+        {
+            manager.HideSoftInputFromWindow(WindowToken, HideSoftInputFlags.None);
+        }
+    }
+
+    /// <summary>Tells the keyboard it is typing somewhere else, so it asks for a fresh editor description.</summary>
+    internal void RestartInput()
+    {
+        if (Context?.GetSystemService(Context.InputMethodService) is InputMethodManager manager)
+        {
+            manager.RestartInput(this);
+        }
+    }
+
+    /// <summary>
+    /// Tells the keyboard where the caret is, so its candidates land under the line being typed. The
+    /// view fills the window, so window coordinates in DIPs times the density are the view's pixels.
+    /// </summary>
+    internal void ReportCursorAnchor()
+    {
+        if (Context?.GetSystemService(Context.InputMethodService) is not InputMethodManager manager)
+        {
+            return;
+        }
+
+        var backend = _host.Window;
+        if (backend == null || !backend.TryGetCaretRect(out double x, out double y, out double height))
+        {
+            return;
+        }
+
+        double scale = Resources?.DisplayMetrics?.Density ?? 1;
+        float left = (float)(x * scale);
+        float top = (float)(y * scale);
+        float bottom = (float)((y + height) * scale);
+
+        int selectionStart = -1;
+        int selectionEnd = -1;
+        if (backend.TryGetEditor(out var editor))
+        {
+            var (start, end) = editor.SelectionRange;
+            selectionStart = Math.Min(start, end);
+            selectionEnd = Math.Max(start, end);
+        }
+
+        // Nothing moved: the keyboard already has this anchor.
+        if (left == _anchorX && top == _anchorY && bottom == _anchorBottom
+            && selectionStart == _anchorSelStart && selectionEnd == _anchorSelEnd)
+        {
+            return;
+        }
+
+        _anchorX = left;
+        _anchorY = top;
+        _anchorBottom = bottom;
+        _anchorSelStart = selectionStart;
+        _anchorSelEnd = selectionEnd;
+
+        var builder = new CursorAnchorInfo.Builder();
+
+        // Positions are only meaningful with the matrix that maps them, and Build() rejects them without one.
+        builder.SetMatrix(new global::Android.Graphics.Matrix());
+        builder.SetInsertionMarkerLocation(left, top, bottom, bottom, CursorAnchorFlags.HasVisibleRegion);
+        if (selectionStart >= 0)
+        {
+            builder.SetSelectionRange(selectionStart, selectionEnd);
+        }
+
+        manager.UpdateCursorAnchorInfo(this, builder.Build());
     }
 
     protected override void Dispose(bool disposing)

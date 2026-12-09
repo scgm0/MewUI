@@ -4,9 +4,12 @@ using global::Android.App;
 using global::Android.Content;
 using global::Android.Runtime;
 using global::Android.Util;
+using global::Android.Text;
 using global::Android.Views;
+using global::Android.Views.InputMethods;
 
 using Aprillz.MewUI.Animation;
+using Aprillz.MewUI.Controls;
 using Aprillz.MewUI.Input;
 using Aprillz.MewUI.Platform;
 
@@ -23,7 +26,8 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     private readonly AndroidPlatformOptions _options;
     private readonly AndroidDispatcher _dispatcher = new();
-    private readonly AndroidClipboardService _clipboard;
+    private AndroidClipboardService _clipboard;
+    private global::Android.App.Activity _activity;
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private AndroidWindowBackend? _window;
@@ -33,6 +37,8 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     private FrameTicker? _ticker;
     private bool _framePending;
     private bool _running;
+    private bool _keyboardUp;
+    private object? _keyboardEditor;
 
     /// <summary>/system/fonts entries tried as the process-wide default, in order.</summary>
     private static readonly string[] SystemFontCandidates =
@@ -47,7 +53,8 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     internal AndroidPlatformHost(AndroidPlatformOptions options)
     {
         _options = options;
-        _clipboard = new AndroidClipboardService(options.Activity);
+        _activity = options.Activity;
+        _clipboard = new AndroidClipboardService(_activity);
     }
 
     /// <summary>
@@ -86,6 +93,8 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     internal AndroidWindowBackend? Window => _window;
 
+    internal AndroidSurfaceView? View => _view;
+
     public IMessageBoxService MessageBox { get; } = new UnsupportedMessageBoxService();
 
     public IFileDialogService FileDialog { get; } = new UnsupportedFileDialogService();
@@ -111,7 +120,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     public IDispatcher CreateDispatcher(nint windowHandle) => _dispatcher;
 
-    public uint GetSystemDpi() => _options.Activity.Resources?.DisplayMetrics is { } metrics
+    public uint GetSystemDpi() => _activity.Resources?.DisplayMetrics is { } metrics
         ? (uint)Math.Max(96, Math.Round(metrics.Density * 96))
         : 96;
 
@@ -125,7 +134,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     public Rect GetWorkAreaForPoint(Point screenPositionPx)
     {
-        var metrics = _options.Activity.Resources?.DisplayMetrics;
+        var metrics = _activity.Resources?.DisplayMetrics;
         return metrics == null ? default : new Rect(0, 0, metrics.WidthPixels, metrics.HeightPixels);
     }
 
@@ -145,7 +154,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         // A window starts at MewUI's default 800x600 and lays its first frame out there, which on a phone is
         // a size the surface never has: anything sized from the window is built for it and rebuilt once the
         // surface arrives. The display's size is close enough to start from.
-        var metrics = _options.Activity.Resources?.DisplayMetrics;
+        var metrics = _activity.Resources?.DisplayMetrics;
         if (mainWindow != null && metrics is { WidthPixels: > 0, HeightPixels: > 0, Density: > 0 })
         {
             mainWindow.SetDpi((uint)Math.Max(96, Math.Round(metrics.Density * 96)));
@@ -174,6 +183,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
         _running = false;
         StopFrames();
+        DropKeyboard();
         _dispatcher.EndRun(_previousContext);
         _completion.TrySetResult();
     }
@@ -200,9 +210,26 @@ internal sealed class AndroidPlatformHost : IPlatformHost
             return;
         }
 
-        _view = new AndroidSurfaceView(_options.Activity, this);
-        _options.Activity.SetContentView(_view);
+        _view = new AndroidSurfaceView(_activity, this);
+        _activity.SetContentView(_view);
         _view.RequestFocus();
+    }
+
+    /// <summary>
+    /// Moves the running window onto another activity, for the case where the system destroys and
+    /// recreates the activity while the process - and with it the window and its state - stays alive.
+    /// </summary>
+    internal void Reattach(global::Android.App.Activity activity)
+    {
+        ArgumentNullException.ThrowIfNull(activity);
+
+        _activity = activity;
+        _clipboard = new AndroidClipboardService(activity);
+
+        OnSurfaceLost();
+        _view?.Dispose();
+        _view = null;
+        AttachSurfaceView();
     }
 
     internal void OnSurfaceReady()
@@ -215,6 +242,92 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     {
         StopFrames();
         _window?.Surface.Detach();
+        DropKeyboard();
+    }
+
+    // ---- text input --------------------------------------------------------------------------
+
+    internal IInputConnection? CreateInputConnection(AndroidSurfaceView view)
+        => _window == null ? null : new AndroidInputConnection(view, _window);
+
+    /// <summary>Describes the focused control to the keyboard: what it takes and which key ends the line.</summary>
+    internal void FillEditorInfo(EditorInfo info)
+    {
+        bool multiLine = _window?.Window.FocusManager.FocusedElement is MultiLineTextBox;
+        info.InputType = InputTypes.ClassText | (multiLine ? InputTypes.TextFlagMultiLine : InputTypes.TextVariationNormal);
+
+        // A single line gets a Done key; a box of several lines needs its own enter key, which
+        // NoEnterAction keeps the keyboard from replacing with an action.
+        info.ImeOptions = multiLine
+            ? (ImeFlags)((int)ImeAction.None | (int)ImeFlags.NoEnterAction)
+            : (ImeFlags)(int)ImeAction.Done;
+
+        if (_window != null && _window.TryGetEditor(out var editor))
+        {
+            var (start, end) = editor.SelectionRange;
+            info.InitialSelStart = Math.Min(start, end);
+            info.InitialSelEnd = Math.Max(start, end);
+        }
+    }
+
+    internal bool HandleKeyDown(global::Android.Views.KeyEvent e) => _window?.KeyDown(e) == true;
+
+    internal bool HandleKeyUp(global::Android.Views.KeyEvent e) => _window?.KeyUp(e) == true;
+
+    /// <summary>
+    /// Follows the focused control with the soft keyboard: up while a control takes typed text, down
+    /// when none does, restarted when another one takes the focus, and its caret reported every frame.
+    /// </summary>
+    private void SyncKeyboard()
+    {
+        if (_window == null || _view == null)
+        {
+            return;
+        }
+
+        bool wants = _window.WantsTextInput();
+        object? editor = _window.Window.FocusManager.FocusedElement;
+        if (wants != _keyboardUp)
+        {
+            _keyboardUp = wants;
+            _keyboardEditor = editor;
+            if (wants)
+            {
+                _view.ShowKeyboard();
+            }
+            else
+            {
+                _window.CommitActiveComposition();
+                _view.HideKeyboard();
+            }
+
+            return;
+        }
+
+        if (!wants)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(editor, _keyboardEditor))
+        {
+            _keyboardEditor = editor;
+            _view.RestartInput();
+        }
+
+        _view.ReportCursorAnchor();
+    }
+
+    private void DropKeyboard()
+    {
+        if (!_keyboardUp)
+        {
+            return;
+        }
+
+        _keyboardUp = false;
+        _keyboardEditor = null;
+        _view?.HideKeyboard();
     }
 
     /// <summary>One animation frame: dispatcher work, animation pulse, layout and draw.</summary>
@@ -229,6 +342,17 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         {
             _dispatcher.ClearWakeRequest();
             _dispatcher.ProcessWorkItems();
+
+            try
+            {
+                SyncKeyboard();
+            }
+            catch (Exception ex)
+            {
+                // The keyboard is not the application: failing to talk to it must not take the frame
+                // loop down, which is what an unhandled exception here would do.
+                Log.Warn(PlatformIdentifier, $"keyboard sync failed: {ex.Message}");
+            }
 
             using var pulse = AnimationManager.Instance.BeginPulse(_app.RenderLoopSettings, Stopwatch.GetTimestamp());
             bool wanted = _framePending || pulse.ShouldRender(_window.Window, _window.NeedsRender);

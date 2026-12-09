@@ -43,6 +43,25 @@ public static class AndroidPlatform
             "sans-serif");
     }
 
+    /// <summary>
+    /// True while a host is already running in this process. An activity that is destroyed and recreated
+    /// while the process lives must not start a second one; it calls <see cref="Reattach"/> instead.
+    /// </summary>
+    public static bool IsRunning => AndroidPlatformHost.Active != null;
+
+    /// <summary>Puts the running window on <paramref name="activity"/>, keeping its content and state.</summary>
+    public static void Reattach(Activity activity)
+    {
+        ArgumentNullException.ThrowIfNull(activity);
+
+        if (AndroidPlatformHost.Active is not { } host)
+        {
+            throw new InvalidOperationException("No Android host is running in this process; call Register first.");
+        }
+
+        host.Reattach(activity);
+    }
+
     public static ApplicationBuilder UseAndroid(this ApplicationBuilder builder, AndroidPlatformOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);

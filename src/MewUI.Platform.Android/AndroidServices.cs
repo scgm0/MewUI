@@ -1,8 +1,5 @@
 using global::Android.App;
 using global::Android.Content;
-using global::Android.Views;
-using global::Android.Views.InputMethods;
-
 using Aprillz.MewUI.Platform;
 
 namespace Aprillz.MewUI.Platform.Android;
@@ -55,27 +52,4 @@ internal sealed class UnsupportedFileDialogService : IFileDialogService
     public string? SaveFile(SaveFileDialogOptions options) => null;
 
     public string? SelectFolder(FolderDialogOptions options) => null;
-}
-
-/// <summary>Soft-keyboard bridge for text input; the InputConnection work is still to come.</summary>
-internal sealed class AndroidInputMethodService(Activity activity)
-{
-    public void ShowKeyboard(View view)
-    {
-        if (activity.GetSystemService(Context.InputMethodService) is not InputMethodManager manager)
-        {
-            return;
-        }
-
-        view.RequestFocus();
-        manager.ShowSoftInput(view, ShowFlags.Implicit);
-    }
-
-    public void HideKeyboard(View view)
-    {
-        if (activity.GetSystemService(Context.InputMethodService) is InputMethodManager manager)
-        {
-            manager.HideSoftInputFromWindow(view.WindowToken, HideSoftInputFlags.None);
-        }
-    }
 }
