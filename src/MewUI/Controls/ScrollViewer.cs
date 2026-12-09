@@ -889,7 +889,8 @@ public sealed partial class ScrollViewer : ContentControl
     {
 
         double t = Theme.Metrics.ScrollBarHitThickness;
-        const double inset = 0;
+        // 条子不贴屏幕边：留几个像素，内容旁边那一条才不至于看起来像多出来的留白。
+        const double inset = 4;
 
         if (_vBar.IsVisible)
         {
