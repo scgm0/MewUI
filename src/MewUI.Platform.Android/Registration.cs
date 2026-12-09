@@ -62,6 +62,12 @@ public static class AndroidPlatform
         host.Reattach(activity);
     }
 
+    /// <summary>
+    /// Re-reads the window insets. Hiding the system bars does not always make Android dispatch a new
+    /// set on older versions; call this after changing them so the content follows immediately.
+    /// </summary>
+    public static void RefreshInsets() => AndroidPlatformHost.Active?.RefreshInsets();
+
     public static ApplicationBuilder UseAndroid(this ApplicationBuilder builder, AndroidPlatformOptions options)
     {
         ArgumentNullException.ThrowIfNull(builder);

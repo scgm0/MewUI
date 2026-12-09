@@ -245,15 +245,11 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     /// </summary>
     internal void SetSafeArea(double top, double bottom)
     {
-        if (Math.Abs(top - _safeTop) < 0.5 && Math.Abs(bottom - _safeBottom) < 0.5)
-        {
-            return;
-        }
+        Log.Info(PlatformIdentifier, $"safe area {top:0} {bottom:0} dp");
 
         _safeTop = top;
         _safeBottom = bottom;
         ApplySafeArea();
-        Log.Info(PlatformIdentifier, $"safe area {top:0} {bottom:0} dp");
     }
 
     private void ApplySafeArea()
@@ -273,6 +269,9 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         backend.MarkNeedsRender();
         RequestFrame();
     }
+
+    /// <summary>Re-reads the insets after the bars were hidden or shown.</summary>
+    internal void RefreshInsets() => _view?.RefreshInsets();
 
     internal void OnSurfaceReady()
     {

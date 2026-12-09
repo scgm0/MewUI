@@ -268,6 +268,28 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
     {
         if (insets is not null)
         {
+            ApplyInsets(insets);
+        }
+
+        return base.OnApplyWindowInsets(insets);
+    }
+
+    /// <summary>
+    /// Re-reads the insets on demand. Hiding the bars with the old <c>SystemUiFlags</c> does not always
+    /// make the system dispatch a new set, so the bars can be gone while the last reported insets still
+    /// carry their height; the activity calls this right after it changes them.
+    /// </summary>
+    internal void RefreshInsets()
+    {
+        if (RootWindowInsets is { } insets)
+        {
+            ApplyInsets(insets);
+        }
+    }
+
+    private void ApplyInsets(WindowInsets insets)
+    {
+        {
             int top, bottom;
             if (OperatingSystem.IsAndroidVersionAtLeast(30))
             {
@@ -275,8 +297,12 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
                 // 手势导航的指示条不算在 systemBars 里——它只占「手势区」，条形本身不占布局高度。
                 // 只读 systemBars 的话，全面屏手机上底部那条一定会压在内容上。
                 var gestures = insets.GetInsets(WindowInsets.Type.SystemGestures());
-                top = bars.Top;
-                bottom = Math.Max(bars.Bottom, gestures.Bottom);
+                // 遮挡尺寸和「现在到底看不看得见」是两回事：有 OEM 把栏留着、也有把它们藏了却还报高度。
+                // 以可见性为准，隐藏了就一点边都不留。
+                top = insets.IsVisible(WindowInsets.Type.StatusBars()) ? bars.Top : 0;
+                bottom = insets.IsVisible(WindowInsets.Type.NavigationBars())
+                    ? Math.Max(bars.Bottom, gestures.Bottom)
+                    : 0;
             }
             else
             {
@@ -311,7 +337,5 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
 
             _host.SetSafeArea(top / density, bottom / density);
         }
-
-        return base.OnApplyWindowInsets(insets);
     }
 }
