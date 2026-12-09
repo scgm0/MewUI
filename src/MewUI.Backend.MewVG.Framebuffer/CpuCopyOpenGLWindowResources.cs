@@ -108,7 +108,8 @@ internal sealed unsafe class CpuCopyOpenGLWindowResources : FramebufferOpenGLWin
             _readbackBuffer = new byte[Math.Max(length, (_readbackBuffer?.Length ?? 0) * 2)];
         }
 
-        // GL rows run bottom-up; desktop GL reads BGRA directly, GLES only RGBA.
+        // GL rows run bottom-up; desktop GL reads BGRA directly, GLES only RGBA - and a surface that
+        // wants RGBA takes that read-back as it is instead of paying a pass to swap and another to swap back.
         bool bgra = SupportsBgra;
         fixed (byte* buffer = _readbackBuffer)
         {
@@ -117,7 +118,7 @@ internal sealed unsafe class CpuCopyOpenGLWindowResources : FramebufferOpenGLWin
         }
 
         var pixels = _readbackBuffer.AsSpan(0, length);
-        if (!bgra)
+        if (!bgra && !_surface.WantsRgbaChannels)
         {
             SwapRedBlue(pixels);
         }

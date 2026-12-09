@@ -73,7 +73,10 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface
     }
 
     /// <summary>Copies BGRA rows into the locked buffer as RGBA_8888, top-down, opaque.</summary>
-    public unsafe void CopyRows(ReadOnlySpan<byte> bgra, int strideBytes, int x, int y, int width, int height)
+    /// <summary>The window buffer is RGBA_8888 and GLES reads frames back as RGBA, so rows are copied as they are.</summary>
+    public bool WantsRgbaChannels => true;
+
+    public unsafe void CopyRows(ReadOnlySpan<byte> rgba, int strideBytes, int x, int y, int width, int height)
     {
         if (!_locked || _bits == 0)
         {
@@ -87,16 +90,35 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface
             return;
         }
 
+        int bytes = columns * 4;
         for (int row = 0; row < rows; row++)
         {
-            var source = bgra.Slice(row * strideBytes, columns * 4);
+            var source = rgba.Slice(row * strideBytes, bytes);
             byte* destination = (byte*)_bits + ((long)(y + row) * _stride + x) * 4;
-            for (int i = 0; i < columns; i++)
+            fixed (byte* start = source)
             {
-                destination[i * 4 + 0] = source[i * 4 + 2];
-                destination[i * 4 + 1] = source[i * 4 + 1];
-                destination[i * 4 + 2] = source[i * 4 + 0];
-                destination[i * 4 + 3] = 0xFF;
+                Buffer.MemoryCopy(start, destination, bytes, bytes);
+            }
+
+            // The window has no compositing of its own: whatever alpha the frame has, the buffer is opaque.
+            // Scanning the alpha byte is a quarter of the work of writing all four, and a frame that is
+            // already opaque - every frame the game draws - is left alone after that scan.
+            bool opaque = true;
+            for (int offset = 3; offset < bytes; offset += 4)
+            {
+                if (destination[offset] != 0xFF)
+                {
+                    opaque = false;
+                    break;
+                }
+            }
+
+            if (!opaque)
+            {
+                for (int offset = 3; offset < bytes; offset += 4)
+                {
+                    destination[offset] = 0xFF;
+                }
             }
         }
     }

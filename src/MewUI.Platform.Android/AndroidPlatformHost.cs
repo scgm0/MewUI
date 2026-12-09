@@ -362,7 +362,9 @@ internal sealed class AndroidPlatformHost : IPlatformHost
                 return;
             }
 
+            long started = Stopwatch.GetTimestamp();
             _window.RenderFrame();
+            NoteFrameTime(Stopwatch.GetTimestamp() - started);
         }
         catch (Exception ex)
         {
@@ -370,6 +372,33 @@ internal sealed class AndroidPlatformHost : IPlatformHost
             Application.RouteLifecycleException(ex);
         }
     }
+
+    /// <summary>
+    /// Frame cost, reported once every <see cref="FrameTimeReportFrames"/> frames: on a phone the difference
+    /// between smooth and laggy is all in this number, and there is no profiler on the device.
+    /// </summary>
+    private void NoteFrameTime(long ticks)
+    {
+        _frameTicksTotal += ticks;
+        _frameTicksPeak = Math.Max(_frameTicksPeak, ticks);
+        if (++_frameCount < FrameTimeReportFrames)
+        {
+            return;
+        }
+
+        double toMs = 1000.0 / Stopwatch.Frequency;
+        Log.Info(PlatformIdentifier,
+            $"frame {_frameCount}: avg={_frameTicksTotal * toMs / _frameCount:0.0}ms peak={_frameTicksPeak * toMs:0.0}ms");
+        _frameCount = 0;
+        _frameTicksTotal = 0;
+        _frameTicksPeak = 0;
+    }
+
+    private const int FrameTimeReportFrames = 60;
+
+    private long _frameCount;
+    private long _frameTicksTotal;
+    private long _frameTicksPeak;
 
     private void RequestFrame()
     {
