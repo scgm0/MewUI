@@ -23,6 +23,9 @@ internal static partial class LibEgl
     public const int EGL_STENCIL_SIZE = 0x3026;
     public const int EGL_NATIVE_VISUAL_ID = 0x302E;
 
+    /// <summary>EGL_BUFFER_AGE_EXT: how many frames ago the surface's current buffer was last presented.</summary>
+    public const int EGL_BUFFER_AGE_EXT = 0x313D;
+
     public const uint EGL_OPENGL_ES_API = 0x30A0;
     public const int EGL_OPENGL_ES3_BIT = 0x0040;
     public const int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
@@ -81,6 +84,10 @@ internal static partial class LibEgl
     [LibraryImport(LibraryName)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool eglSwapBuffers(nint dpy, nint surface);
+
+    [LibraryImport(LibraryName)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool eglQuerySurface(nint dpy, nint surface, int attribute, out int value);
 
     [LibraryImport(LibraryName)]
     [return: MarshalAs(UnmanagedType.Bool)]

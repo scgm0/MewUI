@@ -53,6 +53,30 @@ internal sealed class FramebufferEglDevice : IDisposable
         return Create(display, "GBM", LibEgl.EGL_WINDOW_BIT, (int)gbmFormat);
     }
 
+    /// <summary>
+    /// Opens EGL on the default display so frames can be drawn straight into a window surface. The first attempt
+    /// also asks for pbuffer support: a driver without surfaceless contexts needs one to make the worker context
+    /// current for offscreen work.
+    /// </summary>
+    public static FramebufferEglDevice CreateForWindow()
+    {
+        nint display = LibEgl.eglGetDisplay(LibEgl.EGL_DEFAULT_DISPLAY);
+        if (display == LibEgl.EGL_NO_DISPLAY)
+        {
+            throw new InvalidOperationException("EGL: no default display.");
+        }
+
+        try
+        {
+            return Create(display, "window", LibEgl.EGL_WINDOW_BIT | LibEgl.EGL_PBUFFER_BIT, nativeVisualId: 0);
+        }
+        catch (InvalidOperationException)
+        {
+            // A driver that only offers window configs works when it has surfaceless contexts.
+            return Create(display, "window", LibEgl.EGL_WINDOW_BIT, nativeVisualId: 0);
+        }
+    }
+
     /// <summary>Opens EGL without any window system, for rendering that is read back by the CPU.</summary>
     public static FramebufferEglDevice CreateSurfaceless()
     {
@@ -99,7 +123,7 @@ internal sealed class FramebufferEglDevice : IDisposable
             }
 
             nint pbuffer = LibEgl.EGL_NO_SURFACE;
-            if (!supportsSurfaceless && surfaceType == LibEgl.EGL_PBUFFER_BIT)
+            if (!supportsSurfaceless && (surfaceType & LibEgl.EGL_PBUFFER_BIT) != 0)
             {
                 pbuffer = LibEgl.eglCreatePbufferSurface(display, config, [LibEgl.EGL_WIDTH, 1, LibEgl.EGL_HEIGHT, 1, LibEgl.EGL_NONE]);
             }

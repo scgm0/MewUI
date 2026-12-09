@@ -43,6 +43,7 @@ internal abstract unsafe class FramebufferOpenGLWindowResources : IOpenGLWindowR
     public static FramebufferOpenGLWindowResources Create(FramebufferEglDevice device, IWindowSurface surface)
         => surface switch
         {
+            IEglWindowSurface egl => EglWindowOpenGLWindowResources.Create(device, egl),
             IDrmKmsWindowSurface drm => DrmScanoutOpenGLWindowResources.Create(device, drm),
             ICpuFramebufferWindowSurface cpu => CpuCopyOpenGLWindowResources.Create(device, cpu),
             _ => throw new ArgumentException("MewVG (framebuffer) requires a framebuffer platform window surface.", nameof(surface)),
@@ -60,7 +61,7 @@ internal abstract unsafe class FramebufferOpenGLWindowResources : IOpenGLWindowR
     /// <summary>Puts the finished frame on screen; <paramref name="areas"/> limits a copy to what changed (null for all of it).</summary>
     public abstract void Present(IReadOnlyList<PixelArea>? areas);
 
-    public void MakeCurrent()
+    public virtual void MakeCurrent()
     {
         if (!_disposed)
         {

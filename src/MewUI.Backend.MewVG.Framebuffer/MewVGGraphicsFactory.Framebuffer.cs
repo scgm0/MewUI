@@ -44,6 +44,7 @@ public sealed partial class MewVGFramebufferGraphicsFactory : IPersistentFrameGr
 
             _device = surface switch
             {
+                IEglWindowSurface => FramebufferEglDevice.CreateForWindow(),
                 IDrmKmsWindowSurface drm => FramebufferEglDevice.CreateForGbm(drm.GbmDevice, drm.GbmFormat),
                 ICpuFramebufferWindowSurface => FramebufferEglDevice.CreateSurfaceless(),
                 _ => throw new ArgumentException("MewVG (framebuffer) requires a framebuffer platform window surface.", nameof(surface)),

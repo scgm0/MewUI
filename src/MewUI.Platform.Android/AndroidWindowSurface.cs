@@ -11,7 +11,7 @@ namespace Aprillz.MewUI.Platform.Android;
 /// <see cref="CopyRows"/>, which locks the buffer, swaps the byte order (the backend produces BGRA,
 /// Android expects RGBA) and posts.
 /// </summary>
-internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface
+internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface, IEglWindowSurface
 {
     private nint _window;
     private nint _bits;
@@ -20,6 +20,9 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface
     private bool _locked;
 
     public nint Handle => _window;
+
+    /// <summary>The window is also drawable by GL: the backend creates an EGL window surface from this handle.</summary>
+    public nint NativeWindow => _window;
 
     public int PixelWidth { get; private set; }
 
