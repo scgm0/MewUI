@@ -282,6 +282,25 @@ internal sealed class AndroidSurfaceView : SurfaceView, ISurfaceHolderCallback2
             {
                 top = insets.SystemWindowInsetTop;
                 bottom = insets.SystemWindowInsetBottom;
+
+                // API 29 及以前用旧的 SystemUiFlags 隐藏系统栏时，insets 依然报着它们的高度，
+                // 照数留边就会在屏幕顶上留一条黑带。这几天是老 API 的已知脾气：以「我们要求隐藏了」为准。
+                if (Context is global::Android.App.Activity activity
+                    && activity.Window?.DecorView is { } decor)
+                {
+#pragma warning disable CA1422 // 24-29 只有这套旧标志可读。
+                    var flags = decor.SystemUiFlags;
+                    if ((flags & SystemUiFlags.Fullscreen) != 0)
+                    {
+                        top = 0;
+                    }
+
+                    if ((flags & SystemUiFlags.HideNavigation) != 0)
+                    {
+                        bottom = 0;
+                    }
+#pragma warning restore CA1422
+                }
             }
 
             var density = Context?.Resources?.DisplayMetrics?.Density ?? 1;
