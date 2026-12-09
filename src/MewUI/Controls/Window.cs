@@ -3107,6 +3107,18 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     internal void RaiseClientSizeChanged(double widthDip, double heightDip) => ClientSizeChanged?.Invoke(new Size(widthDip, heightDip));
 
+    /// <summary>
+    /// Frames presented by this window so far. A frame-rate overlay samples it twice and divides by the
+    /// elapsed time; it counts what reached the screen, so it shows dropped frames as well as drawn ones.
+    /// </summary>
+    public long RenderedFrameCount { get; private set; }
+
+    /// <summary>
+    /// Cost of the last presented frame, in milliseconds, from the first byte of work to the moment the
+    /// backend finished presenting. A frame-rate overlay pairs it with <see cref="RenderedFrameCount"/>.
+    /// </summary>
+    public double LastFrameMilliseconds { get; private set; }
+
     internal void RenderFrame(IWindowSurface surface)
     {
         // Reentrant paint (e.g. a cross-thread paint request dispatched while this frame is
@@ -3141,6 +3153,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             _cachedRenderTarget = target;
         }
 
+        long startedTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         _renderFrameActive = true;
         try
         {
@@ -3148,6 +3161,10 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             {
                 RenderFrameCore(target, clientSize);
             }
+
+            RenderedFrameCount++;
+            LastFrameMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - startedTicks) * 1000.0
+                / System.Diagnostics.Stopwatch.Frequency;
         }
         finally
         {
