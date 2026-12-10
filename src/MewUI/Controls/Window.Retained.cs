@@ -158,9 +158,12 @@ public partial class Window
     /// frame on its way to the screen, never into the surface that keeps the frame. Only a build with the
     /// developer tools shows it.
     /// </summary>
+    // The gate is deliberately not read here. On arm64 Android the JIT cannot compile this property
+    // once it inlines DevToolsGate.IsSupported (every frame throws InvalidProgramException), and the
+    // Android Release optimizers fold that same call into broken IL. Nothing but the DevTools ever sets
+    // the flags below, and the DevTools cannot reach a build whose gate is closed, so they speak for it.
     internal bool DirtyRegionOverlayEnabled =>
-        DevToolsGate.IsSupported &&
-        (_dirtyRegionOverlayEnabled || (_hostedPortalRoot != null && Owner?.DirtyRegionOverlayEnabled == true));
+        _dirtyRegionOverlayEnabled || (_hostedPortalRoot != null && Owner?.DirtyRegionOverlayEnabled == true);
 
     private void RegisterRetainedDiagnostics()
     {
