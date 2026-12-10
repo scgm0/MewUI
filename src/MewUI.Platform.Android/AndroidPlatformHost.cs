@@ -39,6 +39,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     private bool _running;
     private bool _keyboardUp;
     private double _frameRate;
+    private readonly bool _presentWithDamage;
     private double _safeTop;
     private double _safeBottom;
     private object? _keyboardEditor;
@@ -61,6 +62,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         _options = options;
         _activity = options.Activity;
         _frameRate = options.FrameRate;
+        _presentWithDamage = options.PresentWithDamage;
         _clipboard = new AndroidClipboardService(_activity);
     }
 
@@ -216,6 +218,13 @@ internal sealed class AndroidPlatformHost : IPlatformHost
         if (_view != null || _window == null)
         {
             return;
+        }
+
+        if (_window is not null)
+        {
+            _window.Surface.PresentsWithDamage = _presentWithDamage;
+            Log.Info(PlatformIdentifier,
+                $"present: damage {(_presentWithDamage ? "on" : "off")}, frame rate {_frameRate:0.#}");
         }
 
         _view = new AndroidSurfaceView(_activity, this);

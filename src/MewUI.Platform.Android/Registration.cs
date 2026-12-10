@@ -22,10 +22,21 @@ public sealed class AndroidPlatformOptions
     /// Frame rate this window asks the compositor for, in frames per second; 0 leaves it to the system.
     /// </summary>
     /// <remarks>
-    /// The default of 120 exists because a phone panel that can do 120 Hz still runs at 60 unless an app says
-    /// otherwise, while a MewUI frame is a few milliseconds of work - the display, not the app, is the limit.
+    /// Off by default: <c>ANativeWindow_setFrameRate</c> is a hint that some compositors act on in ways we cannot
+    /// test here, and the frame rate is not what limits a MewUI frame anyway. Apps that want the panel's high
+    /// refresh rate set 120 here (Android 11+).
     /// </remarks>
-    public double FrameRate { get; init; } = 120;
+    public double FrameRate { get; init; }
+
+    /// <summary>
+    /// Presents frames with <c>eglSwapBuffersWithDamage</c> so the compositor only takes the areas a frame changed.
+    /// </summary>
+    /// <remarks>
+    /// Off by default. Drivers that advertise <c>EGL_KHR_swap_buffers_with_damage</c> do not all composite the
+    /// reported areas consistently - on some phones the whole window comes back black - so this is opt-in and
+    /// falls back to a plain swap as soon as one damage swap fails.
+    /// </remarks>
+    public bool PresentWithDamage { get; init; }
 }
 
 /// <summary>A frame on this host, split into the three things it actually spends time on.</summary>

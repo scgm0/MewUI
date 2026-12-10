@@ -19,6 +19,8 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
     private readonly int _height;
     private uint _texture;
     private uint _fbo;
+    private bool _presentsWithDamage;
+    private static bool _reportedRenderer;
 
     /// <summary>
     /// How many frames ago the kept target was last drawn, for the case where the driver has no buffer age. A
@@ -38,7 +40,8 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
         int height,
         bool tracksBufferAge,
         uint texture,
-        uint fbo)
+        uint fbo,
+        bool presentsWithDamage)
         : base(device, context)
     {
         _eglSurface = eglSurface;
@@ -47,6 +50,7 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
         _tracksBufferAge = tracksBufferAge;
         _texture = texture;
         _fbo = fbo;
+        _presentsWithDamage = presentsWithDamage;
     }
 
     /// <summary>True when frames are kept in this class's own target; the window's own buffers never keep one.</summary>
@@ -109,7 +113,18 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
                 (texture, fbo) = CreateFrameTarget(width, height);
             }
 
-            return new EglWindowOpenGLWindowResources(device, context, eglSurface, width, height, bufferAge, texture, fbo);
+            // Once per process: a phone-only rendering problem is nearly always a driver one, and the log is the
+            // only way to know which driver a report is about.
+            if (!_reportedRenderer)
+            {
+                _reportedRenderer = true;
+                Console.Error.WriteLine(
+                    $"[MewUI] present: {GL.GetVendorString()} / {GL.GetRendererString()} / {GL.GetVersionString()}"
+                    + $", damage {surface.PresentsWithDamage}, buffer age {bufferAge}");
+            }
+
+            return new EglWindowOpenGLWindowResources(
+                device, context, eglSurface, width, height, bufferAge, texture, fbo, surface.PresentsWithDamage);
         }
         catch
         {
@@ -176,10 +191,30 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
 
         // Blocks until the display takes the frame (swap interval 1): that wait is the display pacing the app,
         // not work this code could avoid. The blit above wrote the whole of the window buffer, so the buffer holds
-        // a complete frame and only the areas this frame changed need to reach the compositor. Drivers without the
-        // damage swap get the plain one, which means the whole surface is composited again.
-        bool swapped;
-        if (!EglSwapWithDamage.TrySwap(Device.Display, _eglSurface, areas, out swapped))
+        // a complete frame and only the areas this frame changed need to reach the compositor; a driver without the
+        // damage swap gets the plain one.
+        bool swapped = false;
+        if (_presentsWithDamage)
+        {
+            if (EglSwapWithDamage.TrySwap(Device.Display, _eglSurface, areas, out swapped))
+            {
+                if (!swapped)
+                {
+                    // A driver that refuses the damage swap cannot be trusted with the next one either: give the
+                    // feature up for the rest of the session instead of presenting nothing every frame.
+                    _presentsWithDamage = false;
+                    Console.Error.WriteLine(
+                        "[MewUI] present: eglSwapBuffersWithDamage failed; falling back to eglSwapBuffers");
+                    swapped = LibEgl.eglSwapBuffers(Device.Display, _eglSurface);
+                }
+            }
+            else
+            {
+                _presentsWithDamage = false;
+                swapped = LibEgl.eglSwapBuffers(Device.Display, _eglSurface);
+            }
+        }
+        else
         {
             swapped = LibEgl.eglSwapBuffers(Device.Display, _eglSurface);
         }

@@ -27,6 +27,12 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface, IEglW
     /// </summary>
     public void SetFrameRate(double frameRate) => AndroidFrameRate.Request(_window, frameRate);
 
+    /// <summary>
+    /// Whether the backend may present with <c>eglSwapBuffersWithDamage</c>. Set from the platform options; off
+    /// unless the app asks for it, because a phone whose driver gets the damage wrong shows a black screen.
+    /// </summary>
+    public bool PresentsWithDamage { get; set; }
+
     /// <summary>The window is also drawable by GL: the backend creates an EGL window surface from this handle.</summary>
     public nint NativeWindow => _window;
 
