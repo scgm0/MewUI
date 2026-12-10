@@ -38,6 +38,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     private bool _framePending;
     private bool _running;
     private bool _keyboardUp;
+    private double _frameRate;
     private double _safeTop;
     private double _safeBottom;
     private object? _keyboardEditor;
@@ -52,10 +53,14 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
     private static readonly Lazy<string?> SystemFont = new(RegisterSystemFont, isThreadSafe: true);
 
+    /// <summary>The most recent frame, split into dispatcher work, animation pulse and render.</summary>
+    internal FramePhases LastFramePhases { get; private set; }
+
     internal AndroidPlatformHost(AndroidPlatformOptions options)
     {
         _options = options;
         _activity = options.Activity;
+        _frameRate = options.FrameRate;
         _clipboard = new AndroidClipboardService(_activity);
     }
 
@@ -277,7 +282,16 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     {
         // The surface is new (or new again): nothing of the last frame survives in it.
         _window?.NoteSurfaceLost();
+        // A new surface comes with the window's frame-rate wish forgotten, so it is asked again here.
+        _window?.Surface.SetFrameRate(_frameRate);
         StartFrames();
+    }
+
+    /// <summary>Asks the compositor for a frame rate; 0 leaves it to the system.</summary>
+    internal void SetFrameRate(double frameRate)
+    {
+        _frameRate = frameRate;
+        _window?.Surface.SetFrameRate(frameRate);
     }
 
     internal void OnSurfaceLost()
@@ -383,6 +397,7 @@ internal sealed class AndroidPlatformHost : IPlatformHost
 
         try
         {
+            long started = Stopwatch.GetTimestamp();
             _dispatcher.ClearWakeRequest();
             _dispatcher.ProcessWorkItems();
 
@@ -397,17 +412,28 @@ internal sealed class AndroidPlatformHost : IPlatformHost
                 Log.Warn(PlatformIdentifier, $"keyboard sync failed: {ex.Message}");
             }
 
+            long afterWorkItems = Stopwatch.GetTimestamp();
+
             using var pulse = AnimationManager.Instance.BeginPulse(_app.RenderLoopSettings, Stopwatch.GetTimestamp());
             bool wanted = _framePending || pulse.ShouldRender(_window.Window, _window.NeedsRender);
             _framePending = false;
+
+            long afterPulse = Stopwatch.GetTimestamp();
+
             if (!wanted)
             {
                 return;
             }
 
-            long started = Stopwatch.GetTimestamp();
+            long renderStarted = Stopwatch.GetTimestamp();
             _window.RenderFrame();
-            NoteFrameTime(Stopwatch.GetTimestamp() - started);
+            long renderEnded = Stopwatch.GetTimestamp();
+
+            NoteFrameTime(renderEnded - renderStarted);
+            NoteFramePhases(
+                afterWorkItems - started,
+                afterPulse - afterWorkItems,
+                renderEnded - renderStarted);
         }
         catch (Exception ex)
         {
@@ -420,6 +446,24 @@ internal sealed class AndroidPlatformHost : IPlatformHost
     /// Frame cost, reported once every <see cref="FrameTimeReportFrames"/> frames: on a phone the difference
     /// between smooth and laggy is all in this number, and there is no profiler on the device.
     /// </summary>
+    /// <summary>
+    /// Splits a frame the way this host can see it: the dispatcher's work, the animation pulse, and the
+    /// window's own render. Those three are what a phone actually waits on, and they are measured here so
+    /// they exist in every build - the framework's own profiler only records frames it renders itself.
+    /// </summary>
+    private void NoteFramePhases(long workTicks, long pulseTicks, long renderTicks)
+    {
+        double toMs = 1000.0 / Stopwatch.Frequency;
+        _lastPhases = new FramePhases(
+            workTicks * toMs,
+            pulseTicks * toMs,
+            renderTicks * toMs,
+            (workTicks + pulseTicks + renderTicks) * toMs);
+        LastFramePhases = _lastPhases;
+    }
+
+    private FramePhases _lastPhases;
+
     private void NoteFrameTime(long ticks)
     {
         _frameTicksTotal += ticks;

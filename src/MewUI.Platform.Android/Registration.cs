@@ -17,7 +17,23 @@ public sealed class AndroidPlatformOptions
 
     /// <summary>The activity whose content view becomes the MewUI window.</summary>
     public Activity Activity { get; }
+
+    /// <summary>
+    /// Frame rate this window asks the compositor for, in frames per second; 0 leaves it to the system.
+    /// </summary>
+    /// <remarks>
+    /// The default of 120 exists because a phone panel that can do 120 Hz still runs at 60 unless an app says
+    /// otherwise, while a MewUI frame is a few milliseconds of work - the display, not the app, is the limit.
+    /// </remarks>
+    public double FrameRate { get; init; } = 120;
 }
+
+/// <summary>A frame on this host, split into the three things it actually spends time on.</summary>
+/// <param name="WorkItemsMs">Dispatcher work: layout invalidation, timers, queued callbacks.</param>
+/// <param name="PulseMs">Deciding whether anything needs a frame at all.</param>
+/// <param name="RenderMs">The window's own render, including the swap.</param>
+/// <param name="TotalMs">The three added up.</param>
+public readonly record struct FramePhases(double WorkItemsMs, double PulseMs, double RenderMs, double TotalMs);
 
 /// <summary>
 /// Registers the Android platform host: one full-screen window on a <c>SurfaceView</c>, frames paced by
@@ -67,6 +83,16 @@ public static class AndroidPlatform
     /// set on older versions; call this after changing them so the content follows immediately.
     /// </summary>
     public static void RefreshInsets() => AndroidPlatformHost.Active?.RefreshInsets();
+
+    /// <summary>
+    /// The most recent frame split into dispatcher work, animation pulse and render. Every build has this,
+    /// unlike <see cref="Window.LastFramePerformanceStats"/>, which only fills in when the framework itself
+    /// renders the frame and the DevTools are on.
+    /// </summary>
+    public static FramePhases LastFramePhases => AndroidPlatformHost.Active?.LastFramePhases ?? default;
+
+    /// <summary>Changes the frame rate the window asks the compositor for; 0 leaves it to the system.</summary>
+    public static void SetFrameRate(double frameRate) => AndroidPlatformHost.Active?.SetFrameRate(frameRate);
 
     public static ApplicationBuilder UseAndroid(this ApplicationBuilder builder, AndroidPlatformOptions options)
     {

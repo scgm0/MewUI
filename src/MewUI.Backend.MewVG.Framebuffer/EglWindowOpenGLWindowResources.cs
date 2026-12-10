@@ -175,8 +175,14 @@ internal sealed unsafe class EglWindowOpenGLWindowResources : FramebufferOpenGLW
         }
 
         // Blocks until the display takes the frame (swap interval 1): that wait is the display pacing the app,
-        // not work this code could avoid.
-        bool swapped = LibEgl.eglSwapBuffers(Device.Display, _eglSurface);
+        // not work this code could avoid. The blit above wrote the whole of the window buffer, so the buffer holds
+        // a complete frame and only the areas this frame changed need to reach the compositor. Drivers without the
+        // damage swap get the plain one, which means the whole surface is composited again.
+        bool swapped;
+        if (!EglSwapWithDamage.TrySwap(Device.Display, _eglSurface, areas, out swapped))
+        {
+            swapped = LibEgl.eglSwapBuffers(Device.Display, _eglSurface);
+        }
 
         if (!swapped)
         {

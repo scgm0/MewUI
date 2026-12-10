@@ -21,6 +21,12 @@ internal sealed class AndroidWindowSurface : ICpuFramebufferWindowSurface, IEglW
 
     public nint Handle => _window;
 
+    /// <summary>
+    /// Asks the compositor to pace this window at <paramref name="frameRate"/> frames per second (Android 11+).
+    /// A no-op on older devices and after the window goes away.
+    /// </summary>
+    public void SetFrameRate(double frameRate) => AndroidFrameRate.Request(_window, frameRate);
+
     /// <summary>The window is also drawable by GL: the backend creates an EGL window surface from this handle.</summary>
     public nint NativeWindow => _window;
 
