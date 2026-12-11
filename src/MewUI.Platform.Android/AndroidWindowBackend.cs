@@ -5,6 +5,7 @@ using global::Android.Views;
 
 using Aprillz.MewUI.Input;
 using Aprillz.MewUI.Platform;
+using Aprillz.MewUI.Rendering;
 
 namespace Aprillz.MewUI.Platform.Android;
 
@@ -18,6 +19,15 @@ internal sealed class AndroidWindowBackend : IWindowBackend
     private readonly AndroidPlatformHost _host;
     private bool _disposed;
     private bool _shown = true;
+
+    // What the cached GL window resources were made for. The factory keys them by window handle, and a
+    // rotation keeps the handle: without this the frame keeps being drawn into a surface the size of the
+    // screen's last orientation, and half the screen is never painted.
+    private nint _resourcesHandle;
+    private PlatformDisplayIdentity _resourcesIdentity;
+    private int _resourcesPixelWidth;
+    private int _resourcesPixelHeight;
+    private double _resourcesScale;
 
     internal AndroidWindowBackend(AndroidPlatformHost host, Window window)
     {
@@ -123,6 +133,8 @@ internal sealed class AndroidWindowBackend : IWindowBackend
             return;
         }
 
+        DropStaleWindowResources();
+
         double scale = Surface.DpiScale > 0 ? Surface.DpiScale : 1;
         uint dpi = DpiOf(scale);
         bool resized = false;
@@ -150,6 +162,55 @@ internal sealed class AndroidWindowBackend : IWindowBackend
         NeedsRender = false;
         Window.PerformLayout();
         Window.RenderFrame(Surface);
+    }
+
+    /// <summary>
+    /// Drops the GL resources the factory keeps for the last shape of this window. They are cached by window
+    /// handle, and rotating the screen keeps the handle while the surface turns 90 degrees and changes size:
+    /// the kept EGL window surface is then the size of the old orientation, the frame covers only part of the
+    /// screen and the rest shows whatever was there before. A surface that came back from the background is
+    /// the same story - the handle can be the same address while the buffer behind it is a new one.
+    /// </summary>
+    private void DropStaleWindowResources()
+    {
+        if (Surface.Handle == 0)
+        {
+            return;
+        }
+
+        nint handle = Surface.Handle;
+        PlatformDisplayIdentity identity = Surface.DisplayIdentity;
+        bool same = handle == _resourcesHandle
+            && identity == _resourcesIdentity
+            && Surface.PixelWidth == _resourcesPixelWidth
+            && Surface.PixelHeight == _resourcesPixelHeight
+            && Math.Abs(Surface.DpiScale - _resourcesScale) <= 0.001;
+
+        nint previousHandle = _resourcesHandle;
+        _resourcesHandle = handle;
+        _resourcesIdentity = identity;
+        _resourcesPixelWidth = Surface.PixelWidth;
+        _resourcesPixelHeight = Surface.PixelHeight;
+        _resourcesScale = Surface.DpiScale;
+
+        if (same || Application.Current?.GraphicsFactory is not IWindowResourceReleaser releaser)
+        {
+            return;
+        }
+
+        // The window's own render context is dropped by the framework when the surface it was made for
+        // changes; this disposes what the factory keeps behind it, so the next context is built for the
+        // surface this window has now. A window that comes back at another address leaves its old entry
+        // behind unless it is released by the address it was cached under.
+        if (previousHandle != 0)
+        {
+            releaser.ReleaseWindowResources(previousHandle);
+        }
+
+        if (handle != previousHandle)
+        {
+            releaser.ReleaseWindowResources(handle);
+        }
     }
 
     private static uint DpiOf(double scale) => (uint)Math.Max(96, Math.Round((scale > 0 ? scale : 1) * 96));
